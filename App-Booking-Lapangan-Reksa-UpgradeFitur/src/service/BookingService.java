@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.UUID;
 
 public class BookingService {
     public static final int JAM_BUKA = 8;
@@ -113,6 +114,127 @@ public class BookingService {
         if (batas.isAfter(mulai)) batas = mulai;
         Booking b = new Booking(bookingRepo.nextId(), p, l, mulai, durasi, sekarang, batas,
                 StatusBooking.MENUNGGU_BAYAR, "-", r.sewa, r.diskon, r.total, 0, 0);
+        bookingRepo.tambah(b);
+        return b;
+    }
+
+    public List<Booking> buatBookingBerulang(
+            Pelanggan p,
+            Lapangan l,
+            LocalDateTime mulaiPertama,
+            int durasi,
+            int jumlahMinggu,
+            LocalDateTime sekarang
+    ) throws JadwalBentrokException {
+        return buatBookingBerulang(p, l, mulaiPertama, durasi, jumlahMinggu, 7, sekarang);
+    }
+
+    public List<Booking> buatBookingBerulang(
+            Pelanggan p,
+            Lapangan l,
+            LocalDateTime mulaiPertama,
+            int durasi,
+            int jumlahPeriode,
+            int intervalHari,
+            LocalDateTime sekarang
+    ) throws JadwalBentrokException {
+
+        if (jumlahPeriode < 2 || jumlahPeriode > 4) {
+            throw new IllegalArgumentException("Booking berulang hanya 2 sampai 4 periode.");
+        }
+        if (intervalHari != 1 && intervalHari != 7) {
+            throw new IllegalArgumentException("Interval hanya boleh harian atau mingguan.");
+        }
+
+        if (durasi < 1 || durasi > MAKS_DURASI) {
+            throw new IllegalArgumentException(
+                    "Durasi booking 1 sampai " + MAKS_DURASI + " jam."
+            );
+        }
+
+        perbaruiStatus(sekarang);
+
+        List<LocalDateTime> semuaJadwal = new ArrayList<>();
+
+        for (int periode = 0; periode < jumlahPeriode; periode++) {
+            LocalDateTime jadwal = mulaiPertama.plusDays((long) periode * intervalHari);
+
+            if (jadwal.isBefore(sekarang.plusMinutes(MINIMAL_SEBELUM_MAIN_MENIT))) {
+                throw new IllegalArgumentException(
+                        "Salah satu jadwal terlalu dekat dengan waktu sekarang."
+                );
+            }
+
+            if (jadwal.getMinute() != 0
+                    || jadwal.getHour() < JAM_BUKA
+                    || jadwal.getHour() + durasi > JAM_TUTUP) {
+                throw new IllegalArgumentException(
+                        "Ada jadwal yang berada di luar jam operasional."
+                );
+            }
+
+            if (!isSlotTersedia(l, jadwal, durasi)) {
+                throw new JadwalBentrokException(
+                        "Booking berulang gagal karena salah satu minggu sudah terisi."
+                );
+            }
+
+            semuaJadwal.add(jadwal);
+        }
+
+        String grupId = "GRP-" + UUID.randomUUID();
+        List<Booking> hasil = new ArrayList<>();
+
+        for (LocalDateTime jadwal : semuaJadwal) {
+            Rincian r = hitungRincian(l, jadwal, durasi, p);
+            LocalDateTime batas = sekarang.plusMinutes(BATAS_BAYAR_MENIT);
+            if (batas.isAfter(jadwal)) batas = jadwal;
+
+            Booking b = new Booking(
+                    bookingRepo.nextId(),
+                    p,
+                    l,
+                    jadwal,
+                    durasi,
+                    sekarang,
+                    batas,
+                    StatusBooking.MENUNGGU_BAYAR,
+                    "-",
+                    r.sewa,
+                    r.diskon,
+                    r.total,
+                    0,
+                    0
+            );
+
+            b.setGrupId(grupId);
+            bookingRepo.tambah(b);
+            hasil.add(b);
+        }
+
+        return hasil;
+    }
+
+    /** Booking langsung oleh admin untuk tamu tanpa akun; langsung lunas tunai. */
+    public Booking buatBookingWalkIn(String namaTamu, Lapangan l, LocalDateTime mulai,
+                                     int durasi, LocalDateTime sekarang)
+            throws JadwalBentrokException {
+        if (namaTamu == null || namaTamu.isBlank())
+            throw new IllegalArgumentException("Nama tamu wajib diisi.");
+        perbaruiStatus(sekarang);
+        if (durasi < 1 || durasi > MAKS_DURASI)
+            throw new IllegalArgumentException("Durasi booking 1 sampai " + MAKS_DURASI + " jam.");
+        if (mulai.getMinute() != 0 || mulai.getHour() < JAM_BUKA
+                || mulai.isBefore(sekarang) || mulai.getHour() + durasi > JAM_TUTUP)
+            throw new IllegalArgumentException("Jadwal walk-in harus berada pada jam operasional dan belum dimulai.");
+        if (!isSlotTersedia(l, mulai, durasi))
+            throw new JadwalBentrokException("Jadwal bentrok dengan booking lain.");
+
+        String id = bookingRepo.nextId();
+        Pelanggan tamu = new Pelanggan("WALKIN-" + id, "-", "", namaTamu.trim(), Member.BIASA);
+        Rincian r = hitungRincian(l, mulai, durasi, tamu);
+        Booking b = new Booking(id, tamu, l, mulai, durasi, sekarang, mulai,
+                StatusBooking.LUNAS, "Tunai (Walk-in)", r.sewa, r.diskon, r.total, r.total, 0);
         bookingRepo.tambah(b);
         return b;
     }

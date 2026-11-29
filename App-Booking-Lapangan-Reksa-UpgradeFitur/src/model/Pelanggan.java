@@ -8,6 +8,11 @@ public class Pelanggan extends User {
         this.member = member;
     }
 
+    public Pelanggan(String id, String username, String salt, String passwordHash, String nama, Member member) {
+        super(id, username, salt, passwordHash, nama);
+        this.member = member;
+    }
+
     @Override public String getRole() { return "PELANGGAN"; }
 
     public Member getMember() { return member; }

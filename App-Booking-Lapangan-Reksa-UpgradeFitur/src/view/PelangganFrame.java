@@ -84,9 +84,11 @@ public class PelangganFrame extends JFrame {
         UiUtil.SidebarNavButton navJadwal = new UiUtil.SidebarNavButton("Jadwal & Booking", UiUtil.NavIcon.CALENDAR);
         UiUtil.SidebarNavButton navRiwayat = new UiUtil.SidebarNavButton("Riwayat Pemesanan", UiUtil.NavIcon.LIST);
         UiUtil.SidebarNavButton navUpgrade = new UiUtil.SidebarNavButton("Upgrade Member", UiUtil.NavIcon.CROWN);
+        UiUtil.SidebarNavButton navProfil = new UiUtil.SidebarNavButton("Profil & Keamanan", UiUtil.NavIcon.LIST);
         navButtons.add(navJadwal);
         navButtons.add(navRiwayat);
         navButtons.add(navUpgrade);
+        navButtons.add(navProfil);
 
         for (int i = 0; i < navButtons.size(); i++) {
             final int idx = i;
@@ -99,6 +101,7 @@ public class PelangganFrame extends JFrame {
         pages.addTab("Jadwal & Booking", buatHalamanJadwal());
         pages.addTab("Riwayat Pemesanan", buatHalamanRiwayat());
         pages.addTab("Upgrade Member", buatHalamanUpgrade());
+        pages.addTab("Profil", buatHalamanProfil());
         pages.addChangeListener(e -> {
             syncSidebarSelection();
             refreshSemua();
@@ -424,6 +427,11 @@ public class PelangganFrame extends JFrame {
         JLabel valTotal = new JLabel();
         valTotal.setFont(UiUtil.fontHeading(17f));
         valTotal.setForeground(UiUtil.PRIMARY_END);
+        JCheckBox cbBerulang = new JCheckBox("Booking berulang");
+        JComboBox<String> cbFrekuensi = new JComboBox<>(new String[]{"Harian", "Mingguan"});
+        JComboBox<Integer> cbMinggu = new JComboBox<>(new Integer[]{2, 3, 4});
+        UiUtil.styleComboBox(cbFrekuensi);
+        UiUtil.styleComboBox(cbMinggu);
 
         Runnable update = () -> {
             int d = (Integer) cbDurasi.getSelectedItem();
@@ -479,6 +487,25 @@ public class PelangganFrame extends JFrame {
         content.add(Box.createVerticalStrut(12));
         content.add(summaryBox);
 
+        JPanel berulangRow = new JPanel(
+            new FlowLayout(FlowLayout.LEFT, 10, 0)
+        );
+        berulangRow.setOpaque(false);
+        berulangRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        berulangRow.add(cbBerulang);
+        berulangRow.add(new JLabel("Frekuensi:"));
+        berulangRow.add(cbFrekuensi);
+        berulangRow.add(new JLabel("Jumlah periode:"));
+        berulangRow.add(cbMinggu);
+
+        cbMinggu.setEnabled(false);
+        cbBerulang.addActionListener(e ->
+                cbMinggu.setEnabled(cbBerulang.isSelected())
+        );
+
+        content.add(berulangRow);
+
         boolean ok = UiUtil.showFormDialog(
                 this,
                 "Buat Booking Lapangan",
@@ -490,16 +517,51 @@ public class PelangganFrame extends JFrame {
         if (!ok) return;
 
         try {
-            Booking b = bs.buatBooking(user, l, mulai, (Integer) cbDurasi.getSelectedItem(), LocalDateTime.now());
+        int durasi = (Integer) cbDurasi.getSelectedItem();
+
+        if (cbBerulang.isSelected()) {
+            List<Booking> hasil = bs.buatBookingBerulang(
+                    user,
+                    l,
+                    mulai,
+                    durasi,
+                    (Integer) cbMinggu.getSelectedItem(),
+                    "Harian".equals(cbFrekuensi.getSelectedItem()) ? 1 : 7,
+                    LocalDateTime.now()
+            );
+
             refreshSemua();
-            if (UiUtil.konfirmasi(this, "Booking " + b.getId() + " berhasil dibuat (Menunggu Bayar).\nBayar sekarang? "
-                    + "Batas pembayaran pukul " + b.getBatasBayar().format(Fmt.JAM) + ".")) {
+
+            UiUtil.info(
+                    this,
+                    hasil.size() + " booking berulang berhasil dibuat."
+            );
+
+        } else {
+            Booking b = bs.buatBooking(
+                    user,
+                    l,
+                    mulai,
+                    durasi,
+                    LocalDateTime.now()
+            );
+
+            refreshSemua();
+
+            if (UiUtil.konfirmasi(
+                    this,
+                    "Booking " + b.getId()
+                            + " berhasil dibuat (Menunggu Bayar)."
+                            + "\nBayar sekarang?"
+            )) {
                 dialogBayar(b);
             }
-        } catch (JadwalBentrokException | IllegalArgumentException ex) {
-            UiUtil.error(this, ex.getMessage());
-            refreshSemua();
         }
+
+    } catch (JadwalBentrokException | IllegalArgumentException ex) {
+        UiUtil.error(this, ex.getMessage());
+        refreshSemua();
+    }
     }
 
     private void addSummaryRow(JPanel box, int row, String label, Object value, boolean highlight) {
@@ -891,6 +953,7 @@ public class PelangganFrame extends JFrame {
         return root;
     }
 
+
     private void aksiAjukanUpgrade() {
         PaketUpgrade paket = (PaketUpgrade) cbPaketUpgrade.getSelectedItem();
         if (paket == null) {
@@ -914,6 +977,68 @@ public class PelangganFrame extends JFrame {
             refreshSemua();
             UiUtil.error(this, ex.getMessage());
         }
+    }
+
+    private JPanel buatHalamanProfil() {
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setOpaque(false);
+        JPanel header = UiUtil.createPageHeader(
+                "Profil & Keamanan",
+                "Perbarui nama tampilan dan password akun Anda.",
+                UiUtil.createAutoRefreshBadge()
+        );
+
+        UiUtil.ModernTextField tfNama = new UiUtil.ModernTextField("Nama lengkap", UiUtil.InputIcon.BADGE);
+        tfNama.setText(user.getNama());
+        UiUtil.ModernPasswordField pfLama = new UiUtil.ModernPasswordField("Password saat ini");
+        UiUtil.ModernPasswordField pfBaru = new UiUtil.ModernPasswordField("Password baru");
+        UiUtil.ModernButton btnSimpan = new UiUtil.ModernButton("Simpan Perubahan", UiUtil.ModernButton.Variant.PRIMARY);
+
+        JPanel form = new JPanel();
+        form.setOpaque(false);
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.setBorder(new EmptyBorder(22, 26, 22, 26));
+        form.add(profileRow("Nama", tfNama));
+        form.add(Box.createVerticalStrut(12));
+        form.add(profileRow("Password lama", pfLama));
+        form.add(Box.createVerticalStrut(12));
+        form.add(profileRow("Password baru", pfBaru));
+        form.add(Box.createVerticalStrut(18));
+        btnSimpan.setAlignmentX(Component.LEFT_ALIGNMENT);
+        form.add(btnSimpan);
+
+        btnSimpan.addActionListener(e -> {
+            try {
+                auth.ubahProfil(user, tfNama.getText(), new String(pfLama.getPassword()), new String(pfBaru.getPassword()));
+                sidebar.setAccountName(user.getNama());
+                UiUtil.info(this, "Profil berhasil diperbarui.");
+                pfLama.setText("");
+                pfBaru.setText("");
+            } catch (LoginGagalException ex) {
+                UiUtil.error(this, ex.getMessage());
+            }
+        });
+
+        UiUtil.ShadowCardPanel card = new UiUtil.ShadowCardPanel(16, 7);
+        card.setLayout(new BorderLayout());
+        card.setContentPadding(0, 0, 0, 0);
+        card.add(form, BorderLayout.NORTH);
+        root.add(header, BorderLayout.NORTH);
+        root.add(card, BorderLayout.CENTER);
+        return root;
+    }
+
+    private JPanel profileRow(String label, JComponent field) {
+        JPanel row = new JPanel(new BorderLayout(12, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel caption = new JLabel(label);
+        caption.setFont(UiUtil.fontLabel(13f));
+        caption.setForeground(UiUtil.TEXT_BODY);
+        caption.setPreferredSize(new Dimension(125, 38));
+        row.add(caption, BorderLayout.WEST);
+        row.add(field, BorderLayout.CENTER);
+        return row;
     }
 
     private void refreshUpgrade() {

@@ -14,6 +14,7 @@ public class Booking implements Cancelable {
     private LocalDateTime batasBayar;
     private StatusBooking status;
     private String metode = "-";
+    private String grupId;
     private final double subtotal;
     private final double diskon;
     private final double total;
@@ -33,6 +34,7 @@ public class Booking implements Cancelable {
         this.batasBayar = batasBayar;
         this.status = status;
         this.metode = metode;
+        this.grupId = null;
         this.subtotal = subtotal;
         this.diskon = diskon;
         this.total = total;
@@ -67,6 +69,7 @@ public class Booking implements Cancelable {
 
     public String getId() { return id; }
     public Pelanggan getPelanggan() { return pelanggan; }
+    public String getNamaPelanggan() { return pelanggan.getNama(); }
     public Lapangan getLapangan() { return lapangan; }
     public LocalDateTime getMulai() { return mulai; }
     public void setMulai(LocalDateTime mulai) {this.mulai = mulai;}
@@ -78,6 +81,8 @@ public class Booking implements Cancelable {
     public void setStatus(StatusBooking status) { this.status = status; }
     public String getMetode() { return metode; }
     public void setMetode(String metode) { this.metode = metode; }
+    public String getGrupId() { return grupId; }
+    public void setGrupId(String grupId) { this.grupId = grupId; }
     public double getSubtotal() { return subtotal; }
     public double getDiskon() { return diskon; }
     public double getTotal() { return total; }

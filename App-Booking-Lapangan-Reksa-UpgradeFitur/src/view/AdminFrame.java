@@ -1,6 +1,7 @@
 package view;
 
 import exception.PembatalanTidakValidException;
+import exception.JadwalBentrokException;
 import model.*;
 import service.AuthService;
 import service.BookingService;
@@ -16,8 +17,10 @@ import java.time.LocalDateTime;
 import java.io.File;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +32,7 @@ public class AdminFrame extends JFrame {
     private static final String PAGE_UPGRADE = "UPGRADE";
     private static final String PAGE_LAPANGAN = "LAPANGAN";
     private static final String PAGE_LAPORAN = "LAPORAN";
+    private static final String PAGE_PAPAN = "PAPAN";
 
     private final Admin admin;
     private final BookingService bs;
@@ -44,6 +48,8 @@ public class AdminFrame extends JFrame {
     private final DefaultTableModel mBooking = UiUtil.modelTabel();
     private final JTable tBooking = UiUtil.tabel(mBooking);
     private final JComboBox<Object> cbFilter = new JComboBox<>();
+    private final DefaultTableModel mPapan = UiUtil.modelTabel();
+    private final JTable tPapan = UiUtil.tabel(mPapan);
 
     // Halaman Upgrade Member
     private final DefaultTableModel mUpgrade = UiUtil.modelTabel();
@@ -94,12 +100,14 @@ public class AdminFrame extends JFrame {
         UiUtil.SidebarNavButton navUpgrade = new UiUtil.SidebarNavButton("Upgrade Member", UiUtil.NavIcon.CROWN);
         UiUtil.SidebarNavButton navLapangan = new UiUtil.SidebarNavButton("Daftar Lapangan", UiUtil.NavIcon.COURT);
         UiUtil.SidebarNavButton navLaporan = new UiUtil.SidebarNavButton("Laporan Pendapatan", UiUtil.NavIcon.CHART);
+        UiUtil.SidebarNavButton navPapan = new UiUtil.SidebarNavButton("Papan Jadwal Hari Ini", UiUtil.NavIcon.CALENDAR);
         navButtons.add(navBooking);
         navButtons.add(navUpgrade);
         navButtons.add(navLapangan);
         navButtons.add(navLaporan);
+        navButtons.add(navPapan);
 
-        String[] keys = {PAGE_BOOKING, PAGE_UPGRADE, PAGE_LAPANGAN, PAGE_LAPORAN};
+        String[] keys = {PAGE_BOOKING, PAGE_UPGRADE, PAGE_LAPANGAN, PAGE_LAPORAN, PAGE_PAPAN};
         for (int i = 0; i < navButtons.size(); i++) {
             final int idx = i;
             UiUtil.SidebarNavButton btn = navButtons.get(i);
@@ -112,6 +120,7 @@ public class AdminFrame extends JFrame {
         pageHost.add(buatHalamanUpgrade(), PAGE_UPGRADE);
         pageHost.add(buatHalamanLapangan(), PAGE_LAPANGAN);
         pageHost.add(buatHalamanLaporan(), PAGE_LAPORAN);
+        pageHost.add(buatHalamanPapan(), PAGE_PAPAN);
 
         UiUtil.GradientCanvasPanel contentHost =
                 new UiUtil.GradientCanvasPanel(UiUtil.BG_CANVAS_START, UiUtil.BG_CANVAS_END, true);
@@ -163,9 +172,11 @@ public class AdminFrame extends JFrame {
 
         UiUtil.ModernButton btnKonfirmasi = new UiUtil.ModernButton("Konfirmasi Pembayaran", UiUtil.ModernButton.Variant.PRIMARY);
         UiUtil.ModernButton btnBatal = new UiUtil.ModernButton("Batalkan Booking", UiUtil.ModernButton.Variant.DANGER_SOFT);
+        UiUtil.ModernButton btnWalkIn = new UiUtil.ModernButton("Booking Walk-in", UiUtil.ModernButton.Variant.PRIMARY);
         UiUtil.ModernButton btnRefresh = new UiUtil.ModernButton("Refresh", UiUtil.ModernButton.Variant.SECONDARY);
         btnKonfirmasi.addActionListener(e -> aksiKonfirmasi());
         btnBatal.addActionListener(e -> aksiBatal());
+        btnWalkIn.addActionListener(e -> aksiBookingWalkIn());
         btnRefresh.addActionListener(e -> refreshSemua());
 
         UiUtil.ShadowCardPanel toolbar = new UiUtil.ShadowCardPanel(14, 6);
@@ -176,6 +187,7 @@ public class AdminFrame extends JFrame {
         left.setOpaque(false);
         left.add(btnKonfirmasi);
         left.add(btnBatal);
+        left.add(btnWalkIn);
 
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         right.setOpaque(false);
@@ -205,6 +217,48 @@ public class AdminFrame extends JFrame {
         root.add(top, BorderLayout.NORTH);
         root.add(tableCard, BorderLayout.CENTER);
         return root;
+    }
+
+    private JPanel buatHalamanPapan() {
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setOpaque(false);
+        JPanel header = UiUtil.createPageHeader(
+                "Papan Jadwal Hari Ini",
+                "Pantau seluruh lapangan dalam satu timeline dan lihat status setiap jam.",
+                UiUtil.createAutoRefreshBadge()
+        );
+        tPapan.setRowHeight(38);
+        tPapan.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        tPapan.setFillsViewportHeight(true);
+        JScrollPane scroll = new JScrollPane(tPapan);
+        UiUtil.styleScrollPane(scroll);
+        UiUtil.ShadowCardPanel card = new UiUtil.ShadowCardPanel(16, 7);
+        card.setLayout(new BorderLayout());
+        card.setContentPadding(14, 14, 14, 14);
+        card.add(scroll, BorderLayout.CENTER);
+        root.add(header, BorderLayout.NORTH);
+        root.add(card, BorderLayout.CENTER);
+        return root;
+    }
+
+    private void refreshPapan() {
+        int jumlahJam = BookingService.JAM_TUTUP - BookingService.JAM_BUKA;
+        String[] kolom = new String[jumlahJam + 1];
+        kolom[0] = "Lapangan";
+        for (int i = 0; i < jumlahJam; i++) kolom[i + 1] = String.format("%02d:00", BookingService.JAM_BUKA + i);
+        Object[][] baris = new Object[bs.getLapangan().size()][kolom.length];
+        LocalDate hariIni = LocalDate.now();
+        for (int i = 0; i < bs.getLapangan().size(); i++) {
+            Lapangan l = bs.getLapangan().get(i);
+            baris[i][0] = l.getNama();
+            for (int j = 0; j < jumlahJam; j++) {
+                Booking b = bs.cariBookingAktif(l, hariIni.atTime(BookingService.JAM_BUKA + j, 0));
+                baris[i][j + 1] = b == null ? "Kosong" : b.getNamaPelanggan();
+            }
+        }
+        mPapan.setDataVector(baris, kolom);
+        tPapan.getColumnModel().getColumn(0).setPreferredWidth(150);
+        for (int i = 1; i < kolom.length; i++) tPapan.getColumnModel().getColumn(i).setPreferredWidth(92);
     }
 
     // ================= HALAMAN 2: UPGRADE MEMBER =================
@@ -469,6 +523,62 @@ public class AdminFrame extends JFrame {
             refreshSemua();
             UiUtil.error(this, ex.getMessage());
         }
+    }
+
+    private void aksiBookingWalkIn() {
+        JTextField tfNama = new JTextField();
+        JComboBox<Lapangan> cbLapangan = new JComboBox<>(bs.getLapangan().toArray(new Lapangan[0]));
+        JComboBox<Integer> cbDurasi = new JComboBox<>(new Integer[]{1, 2, 3});
+        JSpinner spTanggal = new JSpinner(new SpinnerDateModel(new Date(), null, null, java.util.Calendar.DAY_OF_MONTH));
+        spTanggal.setEditor(new JSpinner.DateEditor(spTanggal, "dd-MM-yyyy"));
+        UiUtil.styleDateSpinner(spTanggal);
+        JSpinner spJam = new JSpinner(new SpinnerNumberModel(BookingService.JAM_BUKA, BookingService.JAM_BUKA, BookingService.JAM_TUTUP - 1, 1));
+        UiUtil.styleComboBox(cbLapangan);
+        UiUtil.styleComboBox(cbDurasi);
+
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        content.add(formRow("Nama tamu", tfNama));
+        content.add(Box.createVerticalStrut(9));
+        content.add(formRow("Lapangan", cbLapangan));
+        content.add(Box.createVerticalStrut(9));
+        content.add(formRow("Tanggal", spTanggal));
+        content.add(Box.createVerticalStrut(9));
+        content.add(formRow("Jam mulai", spJam));
+        content.add(Box.createVerticalStrut(9));
+        content.add(formRow("Durasi", cbDurasi));
+        JLabel note = new JLabel("Booking langsung LUNAS dengan metode Tunai (Walk-in).");
+        note.setForeground(UiUtil.TEXT_MUTED);
+        note.setFont(UiUtil.fontBody(12f));
+        note.setBorder(new EmptyBorder(12, 0, 0, 0));
+        content.add(note);
+
+        boolean ok = UiUtil.showFormDialog(this, "Booking Walk-in", "Buat reservasi tamu tanpa akun.",
+                content, "Simpan Booking", UiUtil.ModernButton.Variant.PRIMARY);
+        if (!ok) return;
+
+        LocalDate tanggal = ((Date) spTanggal.getValue()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        try {
+            Booking b = bs.buatBookingWalkIn(tfNama.getText(), (Lapangan) cbLapangan.getSelectedItem(),
+                    tanggal.atTime((Integer) spJam.getValue(), 0), (Integer) cbDurasi.getSelectedItem(), LocalDateTime.now());
+            refreshSemua();
+            UiUtil.info(this, "Booking walk-in " + b.getId() + " berhasil dibuat dan lunas tunai.");
+        } catch (JadwalBentrokException | IllegalArgumentException ex) {
+            UiUtil.error(this, ex.getMessage());
+        }
+    }
+
+    private JPanel formRow(String label, JComponent field) {
+        JPanel row = new JPanel(new BorderLayout(12, 0));
+        row.setOpaque(false);
+        JLabel caption = new JLabel(label);
+        caption.setFont(UiUtil.fontLabel(13f));
+        caption.setForeground(UiUtil.TEXT_BODY);
+        caption.setPreferredSize(new Dimension(100, 36));
+        row.add(caption, BorderLayout.WEST);
+        row.add(field, BorderLayout.CENTER);
+        return row;
     }
 
     // ================= AKSI UPGRADE MEMBER =================
@@ -923,5 +1033,6 @@ public class AdminFrame extends JFrame {
         refreshUpgrade();
         refreshLapangan();
         refreshLaporan();
+        refreshPapan();
     }
 }

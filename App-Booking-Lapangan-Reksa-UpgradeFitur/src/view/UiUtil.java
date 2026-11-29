@@ -670,7 +670,7 @@ public final class UiUtil {
         for (int i = 0; i < data.size(); i++) {
             Booking b = data.get(i);
             String jam = b.getMulai().format(Fmt.JAM) + " - " + b.getSelesai().format(Fmt.JAM);
-            if (admin) baris[i] = new Object[]{b.getId(), b.getPelanggan().getNama(), b.getLapangan().getNama(),
+            if (admin) baris[i] = new Object[]{b.getId(), b.getNamaPelanggan(), b.getLapangan().getNama(),
                     b.getMulai().format(Fmt.TANGGAL), jam, Fmt.rp(b.getTotal()), b.getMetode(), b.getStatus(), infoBooking(b, now)};
             else baris[i] = new Object[]{b.getId(), b.getLapangan().getNama(), b.getMulai().format(Fmt.TANGGAL), jam,
                     Fmt.rp(b.getTotal()), b.getMetode(), b.getStatus(), infoBooking(b, now)};
@@ -1341,6 +1341,10 @@ public final class UiUtil {
         }
 
         PillLabel getRoleBadge() { return badgeRole; }
+
+        void setAccountName(String name) {
+            lblAccountName.setText(name);
+        }
 
         void setAccountSubtitle(String subtitle) {
             lblAccountSub.setText(subtitle);
