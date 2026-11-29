@@ -8,12 +8,13 @@ public class Booking implements Cancelable {
     private final String id;
     private final Pelanggan pelanggan;
     private final Lapangan lapangan;
-    private final LocalDateTime mulai;
-    private final int durasi;
+    private LocalDateTime mulai;
+    private int durasi;
     private final LocalDateTime waktuDibuat;
     private LocalDateTime batasBayar;
     private StatusBooking status;
     private String metode = "-";
+    private String grupId;
     private final double subtotal;
     private final double diskon;
     private final double total;
@@ -33,6 +34,7 @@ public class Booking implements Cancelable {
         this.batasBayar = batasBayar;
         this.status = status;
         this.metode = metode;
+        this.grupId = null;
         this.subtotal = subtotal;
         this.diskon = diskon;
         this.total = total;
@@ -67,15 +69,20 @@ public class Booking implements Cancelable {
 
     public String getId() { return id; }
     public Pelanggan getPelanggan() { return pelanggan; }
+    public String getNamaPelanggan() { return pelanggan.getNama(); }
     public Lapangan getLapangan() { return lapangan; }
     public LocalDateTime getMulai() { return mulai; }
+    public void setMulai(LocalDateTime mulai) {this.mulai = mulai;}
     public int getDurasi() { return durasi; }
+    public void setDurasi(int durasi) {this.durasi = durasi;}
     public LocalDateTime getWaktuDibuat() { return waktuDibuat; }
     public LocalDateTime getBatasBayar() { return batasBayar; }
     public StatusBooking getStatus() { return status; }
     public void setStatus(StatusBooking status) { this.status = status; }
     public String getMetode() { return metode; }
     public void setMetode(String metode) { this.metode = metode; }
+    public String getGrupId() { return grupId; }
+    public void setGrupId(String grupId) { this.grupId = grupId; }
     public double getSubtotal() { return subtotal; }
     public double getDiskon() { return diskon; }
     public double getTotal() { return total; }

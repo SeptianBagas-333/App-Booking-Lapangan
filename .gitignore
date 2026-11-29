@@ -1,0 +1,12 @@
+out/
+.idea/
+*.iml
+*.class
+.agents/
+skills/
+SKILL.md
+perintah.txt
+sources.txt
+struk/
+ringkasan_makalah.md
+fitur-upgrade.md
