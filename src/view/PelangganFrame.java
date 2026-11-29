@@ -18,10 +18,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 
 /** Layar utama pelanggan dengan sidebar navigasi modern, jadwal pastel, riwayat, dan upgrade member. */
@@ -37,7 +35,7 @@ public class PelangganFrame extends JFrame {
     private final UiUtil.AppSidebar sidebar;
 
     // Halaman Jadwal & Booking
-    private final JSpinner spTanggal = new JSpinner(new SpinnerDateModel());
+    private final UiUtil.ModernDatePicker dpTanggal = new UiUtil.ModernDatePicker(LocalDate.now());
     private final JComboBox<JenisLapangan> cbJenis = new JComboBox<>(JenisLapangan.values());
     private final DefaultTableModel mJadwal = UiUtil.modelTabel();
     private final JTable tJadwal = UiUtil.tabel(mJadwal);
@@ -84,7 +82,7 @@ public class PelangganFrame extends JFrame {
         UiUtil.SidebarNavButton navJadwal = new UiUtil.SidebarNavButton("Jadwal & Booking", UiUtil.NavIcon.CALENDAR);
         UiUtil.SidebarNavButton navRiwayat = new UiUtil.SidebarNavButton("Riwayat Pemesanan", UiUtil.NavIcon.LIST);
         UiUtil.SidebarNavButton navUpgrade = new UiUtil.SidebarNavButton("Upgrade Member", UiUtil.NavIcon.CROWN);
-        UiUtil.SidebarNavButton navProfil = new UiUtil.SidebarNavButton("Profil & Keamanan", UiUtil.NavIcon.LIST);
+        UiUtil.SidebarNavButton navProfil = new UiUtil.SidebarNavButton("Profil & Keamanan", UiUtil.NavIcon.USER);
         navButtons.add(navJadwal);
         navButtons.add(navRiwayat);
         navButtons.add(navUpgrade);
@@ -157,10 +155,9 @@ public class PelangganFrame extends JFrame {
         );
 
         // Toolbar filter dalam ShadowCardPanel
-        spTanggal.setEditor(new JSpinner.DateEditor(spTanggal, "dd-MM-yyyy"));
-        spTanggal.setValue(new Date());
-        UiUtil.styleDateSpinner(spTanggal);
         UiUtil.styleComboBox(cbJenis);
+        cbJenis.setMaximumRowCount(JenisLapangan.values().length);
+        cbJenis.setPreferredSize(new Dimension(168, 38));
 
         UiUtil.ModernButton prev = new UiUtil.ModernButton("<", UiUtil.ModernButton.Variant.SECONDARY, 9);
         UiUtil.ModernButton next = new UiUtil.ModernButton(">", UiUtil.ModernButton.Variant.SECONDARY, 9);
@@ -172,10 +169,10 @@ public class PelangganFrame extends JFrame {
         UiUtil.ModernButton btnRefresh = new UiUtil.ModernButton("Refresh", UiUtil.ModernButton.Variant.SECONDARY);
         btnRefresh.setPreferredSize(new Dimension(96, 38));
         UiUtil.ModernButton btnCariLintas = new UiUtil.ModernButton("Cari Semua Lapangan", UiUtil.ModernButton.Variant.PRIMARY);
-        
+
         prev.addActionListener(e -> geserTanggal(-1));
         next.addActionListener(e -> geserTanggal(1));
-        spTanggal.addChangeListener(e -> refreshJadwal());
+        dpTanggal.addDateChangeListener(() -> refreshJadwal());
         cbJenis.addActionListener(e -> refreshJadwal());
         btnRefresh.addActionListener(e -> refreshSemua());
         btnCariLintas.addActionListener(e -> cariSlotLintasLapangan());
@@ -195,13 +192,13 @@ public class PelangganFrame extends JFrame {
 
         filterLeft.add(lblTgl);
         filterLeft.add(prev);
-        filterLeft.add(spTanggal);
+        filterLeft.add(dpTanggal);
         filterLeft.add(next);
         filterLeft.add(Box.createHorizontalStrut(14));
         filterLeft.add(lblSport);
         filterLeft.add(cbJenis);
 
-        JPanel filterRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel filterRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         filterRight.setOpaque(false);
         filterRight.add(btnCariLintas);
         filterRight.add(btnRefresh);
@@ -277,11 +274,11 @@ public class PelangganFrame extends JFrame {
     }
 
     private LocalDate tanggalDipilih() {
-        return ((Date) spTanggal.getValue()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        return dpTanggal.getDate();
     }
 
     private void geserTanggal(int hari) {
-        spTanggal.setValue(Date.from(tanggalDipilih().plusDays(hari).atStartOfDay(ZoneId.systemDefault()).toInstant()));
+        dpTanggal.setDate(tanggalDipilih().plusDays(hari));
     }
 
     private void refreshJadwal() {
@@ -313,18 +310,10 @@ public class PelangganFrame extends JFrame {
     }
 
     private void cariSlotLintasLapangan() {
-        JSpinner spCariTanggal = new JSpinner(new SpinnerDateModel(
-                Date.from(tanggalDipilih().atStartOfDay(ZoneId.systemDefault()).toInstant()),
-                null, null, java.util.Calendar.DAY_OF_MONTH));
-        spCariTanggal.setEditor(new JSpinner.DateEditor(spCariTanggal, "dd-MM-yyyy"));
-        UiUtil.styleDateSpinner(spCariTanggal);
-
-        Integer[] jam = new Integer[BookingService.JAM_TUTUP - BookingService.JAM_BUKA];
-        for (int i = 0; i < jam.length; i++) jam[i] = BookingService.JAM_BUKA + i;
-
-        JComboBox<Integer> cbJam = new JComboBox<>(jam);
+        UiUtil.ModernDatePicker dpCariTanggal = new UiUtil.ModernDatePicker(tanggalDipilih());
+        JComboBox<String> cbJam = UiUtil.createJamComboBox(
+                BookingService.JAM_BUKA, BookingService.JAM_TUTUP, BookingService.JAM_BUKA);
         JComboBox<Integer> cbDurasi = new JComboBox<>(new Integer[]{1, 2, 3});
-        UiUtil.styleComboBox(cbJam);
         UiUtil.styleComboBox(cbDurasi);
 
         JPanel content = new JPanel();
@@ -332,11 +321,11 @@ public class PelangganFrame extends JFrame {
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
         JComponent widthGuide = new Box.Filler(new Dimension(390, 0), new Dimension(390, 0), new Dimension(390, 0));
         content.add(widthGuide);
-        content.add(createFormRow("Tanggal", spCariTanggal));
+        content.add(createFormRow("Tanggal", dpCariTanggal));
         content.add(Box.createVerticalStrut(10));
         content.add(createFormRow("Jam mulai", cbJam));
         content.add(Box.createVerticalStrut(10));
-        content.add(createFormRow("Durasi", cbDurasi));
+        content.add(createFormRow("Durasi (jam)", cbDurasi));
 
         boolean ok = UiUtil.showFormDialog(
                 this,
@@ -348,9 +337,8 @@ public class PelangganFrame extends JFrame {
         );
         if (!ok) return;
 
-        LocalDate tanggal = ((Date) spCariTanggal.getValue()).toInstant()
-                .atZone(ZoneId.systemDefault()).toLocalDate();
-        LocalDateTime mulai = tanggal.atTime((Integer) cbJam.getSelectedItem(), 0);
+        LocalDate tanggal = dpCariTanggal.getDate();
+        LocalDateTime mulai = tanggal.atTime(UiUtil.parseJamCombo(cbJam), 0);
         int durasi = (Integer) cbDurasi.getSelectedItem();
 
         try {
@@ -427,11 +415,26 @@ public class PelangganFrame extends JFrame {
         JLabel valTotal = new JLabel();
         valTotal.setFont(UiUtil.fontHeading(17f));
         valTotal.setForeground(UiUtil.PRIMARY_END);
+
+        JLabel valTotalPeriode = new JLabel();
+        valTotalPeriode.setFont(UiUtil.fontLabel(12.5f));
+        valTotalPeriode.setForeground(UiUtil.PRIMARY_END);
+        valTotalPeriode.setBorder(new EmptyBorder(8, 2, 0, 0));
+        valTotalPeriode.setAlignmentX(Component.LEFT_ALIGNMENT);
+        valTotalPeriode.setVisible(false);
+
         JCheckBox cbBerulang = new JCheckBox("Booking berulang");
+        cbBerulang.setOpaque(false);
+        cbBerulang.setFocusPainted(false);
+        cbBerulang.setFont(UiUtil.fontLabel(13f));
+        cbBerulang.setForeground(UiUtil.TEXT_HEADING);
+        cbBerulang.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         JComboBox<String> cbFrekuensi = new JComboBox<>(new String[]{"Harian", "Mingguan"});
         JComboBox<Integer> cbMinggu = new JComboBox<>(new Integer[]{2, 3, 4});
         UiUtil.styleComboBox(cbFrekuensi);
         UiUtil.styleComboBox(cbMinggu);
+        cbFrekuensi.setPreferredSize(new Dimension(112, 36));
+        cbMinggu.setPreferredSize(new Dimension(72, 36));
 
         Runnable update = () -> {
             int d = (Integer) cbDurasi.getSelectedItem();
@@ -439,15 +442,37 @@ public class PelangganFrame extends JFrame {
             valJam.setText(mulai.format(Fmt.JAM) + " - " + mulai.plusHours(d).format(Fmt.JAM) + " (" + d + " jam)");
             valSewa.setText(Fmt.rp(r.sewa));
             valDiskon.setText("-" + Fmt.rp(r.diskon) + "  (" + r.namaDiskon + ")");
-            valTotal.setText(Fmt.rp(r.total));
+            if (cbBerulang.isSelected()) {
+                int jml = (Integer) cbMinggu.getSelectedItem();
+                String freq = String.valueOf(cbFrekuensi.getSelectedItem());
+                int interval = "Harian".equals(freq) ? 1 : 7;
+                double totalSewa = 0, totalDiskon = 0, totalSemua = 0;
+                for (int i = 0; i < jml; i++) {
+                    BookingService.Rincian rp = bs.hitungRincian(l, mulai.plusDays((long) i * interval), d, user);
+                    totalSewa += rp.sewa;
+                    totalDiskon += rp.diskon;
+                    totalSemua += rp.total;
+                }
+                valSewa.setText(Fmt.rp(totalSewa) + " (" + jml + " periode)");
+                valDiskon.setText("-" + Fmt.rp(totalDiskon) + "  (" + r.namaDiskon + ")");
+                valTotal.setText(Fmt.rp(totalSemua));
+                valTotalPeriode.setText("Estimasi total " + jml + " periode (" + freq + "): " + Fmt.rp(totalSemua)
+                        + "  |  Sesi 1: " + Fmt.rp(r.total));
+                valTotalPeriode.setVisible(true);
+            } else {
+                valTotal.setText(Fmt.rp(r.total));
+                valTotalPeriode.setVisible(false);
+            }
         };
         cbDurasi.addActionListener(e -> update.run());
+        cbFrekuensi.addActionListener(e -> update.run());
+        cbMinggu.addActionListener(e -> update.run());
         update.run();
 
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        JComponent widthGuide = new Box.Filler(new Dimension(430, 0), new Dimension(430, 0), new Dimension(430, 0));
+        JComponent widthGuide = new Box.Filler(new Dimension(460, 0), new Dimension(460, 0), new Dimension(460, 0));
         widthGuide.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(widthGuide);
 
@@ -486,9 +511,10 @@ public class PelangganFrame extends JFrame {
         }
         content.add(Box.createVerticalStrut(12));
         content.add(summaryBox);
+        content.add(Box.createVerticalStrut(10));
 
         JPanel berulangRow = new JPanel(
-            new FlowLayout(FlowLayout.LEFT, 10, 0)
+            new FlowLayout(FlowLayout.LEFT, 8, 0)
         );
         berulangRow.setOpaque(false);
         berulangRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -496,15 +522,20 @@ public class PelangganFrame extends JFrame {
         berulangRow.add(cbBerulang);
         berulangRow.add(new JLabel("Frekuensi:"));
         berulangRow.add(cbFrekuensi);
-        berulangRow.add(new JLabel("Jumlah periode:"));
+        berulangRow.add(new JLabel("Periode:"));
         berulangRow.add(cbMinggu);
 
+        cbFrekuensi.setEnabled(false);
         cbMinggu.setEnabled(false);
-        cbBerulang.addActionListener(e ->
-                cbMinggu.setEnabled(cbBerulang.isSelected())
-        );
+        cbBerulang.addActionListener(e -> {
+            boolean aktif = cbBerulang.isSelected();
+            cbFrekuensi.setEnabled(aktif);
+            cbMinggu.setEnabled(aktif);
+            update.run();
+        });
 
         content.add(berulangRow);
+        content.add(valTotalPeriode);
 
         boolean ok = UiUtil.showFormDialog(
                 this,
@@ -766,28 +797,26 @@ public class PelangganFrame extends JFrame {
         Booking b = bookingTerpilih();
         if (b == null) return;
 
-        JSpinner spTanggalBaru = new JSpinner(new SpinnerDateModel(
-                Date.from(b.getMulai().toLocalDate().atStartOfDay(ZoneId.systemDefault()).toInstant()),
-                null, null, java.util.Calendar.DAY_OF_MONTH));
-        spTanggalBaru.setEditor(new JSpinner.DateEditor(spTanggalBaru, "dd-MM-yyyy"));
-        UiUtil.styleDateSpinner(spTanggalBaru);
+        UiUtil.ModernDatePicker dpTanggalBaru = new UiUtil.ModernDatePicker(b.getMulai().toLocalDate());
+        JComboBox<String> cbJam = UiUtil.createJamComboBox(
+                BookingService.JAM_BUKA, BookingService.JAM_TUTUP, b.getMulai().getHour());
 
-        JSpinner spJam = new JSpinner(new SpinnerNumberModel(b.getMulai().getHour(), 8, 21, 1));
-        JSpinner spDurasi = new JSpinner(new SpinnerNumberModel(b.getDurasi(), 1, BookingService.MAKS_DURASI, 1));
-        spJam.setPreferredSize(new Dimension(110, 36));
-        spDurasi.setPreferredSize(new Dimension(110, 36));
+        JLabel lblDurasiTetap = new JLabel(b.getDurasi() + " jam (tetap, sesuai pembayaran lunas)");
+        lblDurasiTetap.setFont(UiUtil.fontLabel(13f));
+        lblDurasiTetap.setForeground(UiUtil.TEXT_HEADING);
+        lblDurasiTetap.setBorder(new EmptyBorder(0, 6, 0, 0));
 
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        JComponent widthGuide = new Box.Filler(new Dimension(390, 0), new Dimension(390, 0), new Dimension(390, 0));
+        JComponent widthGuide = new Box.Filler(new Dimension(410, 0), new Dimension(410, 0), new Dimension(410, 0));
         content.add(widthGuide);
-        content.add(createFormRow("Tanggal baru", spTanggalBaru));
+        content.add(createFormRow("Tanggal baru", dpTanggalBaru));
         content.add(Box.createVerticalStrut(10));
-        content.add(createFormRow("Jam mulai", spJam));
+        content.add(createFormRow("Jam mulai", cbJam));
         content.add(Box.createVerticalStrut(10));
-        content.add(createFormRow("Durasi", spDurasi));
-        JLabel note = new JLabel("Reschedule hanya tersedia minimal 3 jam sebelum jadwal lama.");
+        content.add(createFormRow("Durasi", lblDurasiTetap));
+        JLabel note = new JLabel("Reschedule minimal 3 jam sebelum jadwal lama & jadwal baru minimal H-60 menit.");
         note.setFont(UiUtil.fontBody(12f));
         note.setForeground(UiUtil.TEXT_MUTED);
         note.setBorder(new EmptyBorder(12, 0, 0, 0));
@@ -796,19 +825,19 @@ public class PelangganFrame extends JFrame {
         boolean ok = UiUtil.showFormDialog(
                 this,
                 "Ubah Jadwal Booking",
-                "Jadwal lama: " + b.getMulai().format(Fmt.TANGGAL) + " " + b.getMulai().format(Fmt.JAM),
+                "Jadwal lama: " + b.getMulai().format(Fmt.TANGGAL) + " " + b.getMulai().format(Fmt.JAM)
+                        + " - " + b.getSelesai().format(Fmt.JAM),
                 content,
                 "Simpan Jadwal",
                 UiUtil.ModernButton.Variant.PRIMARY
         );
         if (!ok) return;
 
-        LocalDate tanggalBaru = ((Date) spTanggalBaru.getValue()).toInstant()
-                .atZone(ZoneId.systemDefault()).toLocalDate();
-        LocalDateTime mulaiBaru = tanggalBaru.atTime((Integer) spJam.getValue(), 0);
+        LocalDate tanggalBaru = dpTanggalBaru.getDate();
+        LocalDateTime mulaiBaru = tanggalBaru.atTime(UiUtil.parseJamCombo(cbJam), 0);
 
         try {
-            bs.reschedule(b, mulaiBaru, (Integer) spDurasi.getValue(), LocalDateTime.now());
+            bs.reschedule(b, mulaiBaru, b.getDurasi(), LocalDateTime.now());
             refreshSemua();
             UiUtil.info(this, "Jadwal booking berhasil diubah.");
         } catch (IllegalArgumentException | IllegalStateException ex) {
@@ -1011,6 +1040,7 @@ public class PelangganFrame extends JFrame {
             try {
                 auth.ubahProfil(user, tfNama.getText(), new String(pfLama.getPassword()), new String(pfBaru.getPassword()));
                 sidebar.setAccountName(user.getNama());
+                setTitle("ArenaBook - Pelanggan (" + user.getNama() + ")");
                 UiUtil.info(this, "Profil berhasil diperbarui.");
                 pfLama.setText("");
                 pfBaru.setText("");

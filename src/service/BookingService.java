@@ -62,8 +62,15 @@ public class BookingService {
     }
 
     public boolean isSlotTersedia(Lapangan l, LocalDateTime mulai, int durasi) {
-        for (Booking b : bookingRepo.findAll())
+        return isSlotTersedia(l, mulai, durasi, null);
+    }
+
+    /** Memeriksa ketersediaan slot dengan opsi mengabaikan satu booking (berguna saat reschedule). */
+    public boolean isSlotTersedia(Lapangan l, LocalDateTime mulai, int durasi, Booking abaikan) {
+        for (Booking b : bookingRepo.findAll()) {
+            if (abaikan != null && b.getId().equals(abaikan.getId())) continue;
             if (b.getStatus().mengunciSlot() && b.bentrok(l, mulai, durasi)) return false;
+        }
         return true;
     }
 
@@ -278,61 +285,75 @@ public class BookingService {
         return refund;
     }
 
-    /** Reschedule*/
+    /** Reschedule booking LUNAS (minimal H-3 jam, jadwal baru minimal H-60 menit, durasi tetap). */
     public void reschedule(
-        Booking b,
-        LocalDateTime mulaiBaru,
-        int durasiBaru,
-        LocalDateTime sekarang
-) {
-    perbaruiStatus(sekarang);
+            Booking b,
+            LocalDateTime mulaiBaru,
+            int durasiBaru,
+            LocalDateTime sekarang
+    ) {
+        perbaruiStatus(sekarang);
 
-    if (b.getStatus() != StatusBooking.LUNAS) {
-        throw new IllegalStateException(
-                "Hanya booking lunas yang dapat diubah jadwal."
-        );
+        if (b.getStatus() != StatusBooking.LUNAS) {
+            throw new IllegalStateException(
+                    "Hanya booking lunas yang dapat diubah jadwal."
+            );
+        }
+
+        if (!sekarang.isBefore(b.getMulai())) {
+            throw new IllegalArgumentException(
+                    "Jadwal yang sudah dimulai tidak dapat diubah."
+            );
+        }
+
+        long menitSebelumMain =
+                java.time.Duration.between(sekarang, b.getMulai()).toMinutes();
+
+        if (menitSebelumMain < 3 * 60) {
+            throw new IllegalArgumentException(
+                    "Reschedule minimal 3 jam sebelum waktu main."
+            );
+        }
+
+        if (durasiBaru != b.getDurasi()) {
+            throw new IllegalArgumentException(
+                    "Durasi booking yang sudah lunas tidak dapat diubah saat reschedule."
+            );
+        }
+
+        if (durasiBaru < 1 || durasiBaru > MAKS_DURASI) {
+            throw new IllegalArgumentException(
+                    "Durasi booking 1 sampai " + MAKS_DURASI + " jam."
+            );
+        }
+
+        if (mulaiBaru == null
+                || mulaiBaru.getMinute() != 0
+                || mulaiBaru.getHour() < JAM_BUKA
+                || mulaiBaru.plusHours(durasiBaru).toLocalDate().isAfter(mulaiBaru.toLocalDate())
+                || mulaiBaru.getHour() + durasiBaru > JAM_TUTUP) {
+            throw new IllegalArgumentException(
+                    "Jadwal berada di luar jam operasional."
+            );
+        }
+
+        if (mulaiBaru.isBefore(sekarang.plusMinutes(MINIMAL_SEBELUM_MAIN_MENIT))) {
+            throw new IllegalArgumentException(
+                    "Jadwal baru minimal " + MINIMAL_SEBELUM_MAIN_MENIT + " menit sebelum waktu main."
+            );
+        }
+
+        if (!isSlotTersedia(b.getLapangan(), mulaiBaru, durasiBaru, b)) {
+            throw new IllegalArgumentException(
+                    "Jadwal baru bentrok dengan booking lain."
+            );
+        }
+
+        b.setMulai(mulaiBaru);
+        b.setDurasi(durasiBaru);
+
+        bookingRepo.simpan();
     }
-
-    if (!sekarang.isBefore(b.getMulai())) {
-        throw new IllegalArgumentException(
-                "Jadwal yang sudah dimulai tidak dapat diubah."
-        );
-    }
-
-    long menitSebelumMain =
-            java.time.Duration.between(sekarang, b.getMulai()).toMinutes();
-
-    if (menitSebelumMain < 3 * 60) {
-        throw new IllegalArgumentException(
-                "Reschedule minimal 3 jam sebelum waktu main."
-        );
-    }
-
-    if (durasiBaru < 1 || durasiBaru > MAKS_DURASI) {
-        throw new IllegalArgumentException(
-                "Durasi booking 1 sampai " + MAKS_DURASI + " jam."
-        );
-    }
-
-    if (mulaiBaru.getMinute() != 0
-            || mulaiBaru.getHour() < JAM_BUKA
-            || mulaiBaru.getHour() + durasiBaru > JAM_TUTUP) {
-        throw new IllegalArgumentException(
-                "Jadwal berada di luar jam operasional."
-        );
-    }
-
-    if (!isSlotTersedia(b.getLapangan(), mulaiBaru, durasiBaru)) {
-        throw new IllegalArgumentException(
-                "Jadwal baru bentrok dengan booking lain."
-        );
-    }
-
-    b.setMulai(mulaiBaru);
-    b.setDurasi(durasiBaru);
-
-    bookingRepo.simpan();
-}
 
     /** Lazy expiration: dipanggil saat buka aplikasi, cek jadwal, dan oleh Timer. */
     public void perbaruiStatus(LocalDateTime sekarang) {

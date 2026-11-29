@@ -12,15 +12,16 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseMotionAdapter;
 import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDateTime;
 import java.io.File;
 import java.io.IOException;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -50,6 +51,7 @@ public class AdminFrame extends JFrame {
     private final JComboBox<Object> cbFilter = new JComboBox<>();
     private final DefaultTableModel mPapan = UiUtil.modelTabel();
     private final JTable tPapan = UiUtil.tabel(mPapan);
+    private final UiUtil.PapanSlotRenderer papanRenderer = new UiUtil.PapanSlotRenderer();
 
     // Halaman Upgrade Member
     private final DefaultTableModel mUpgrade = UiUtil.modelTabel();
@@ -224,18 +226,60 @@ public class AdminFrame extends JFrame {
         root.setOpaque(false);
         JPanel header = UiUtil.createPageHeader(
                 "Papan Jadwal Hari Ini",
-                "Pantau seluruh lapangan dalam satu timeline dan lihat status setiap jam.",
+                "Pantau seluruh lapangan dalam satu timeline dan arahkan kursor pada sel terisi untuk detail booking.",
                 UiUtil.createAutoRefreshBadge()
         );
-        tPapan.setRowHeight(38);
+        tPapan.setRowHeight(40);
+        tPapan.setCellSelectionEnabled(true);
+        tPapan.setRowSelectionAllowed(false);
+        tPapan.setShowHorizontalLines(true);
+        tPapan.setShowVerticalLines(false);
         tPapan.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         tPapan.setFillsViewportHeight(true);
+        tPapan.setDefaultRenderer(Object.class, papanRenderer);
+        tPapan.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override public void mouseMoved(MouseEvent e) {
+                int r = tPapan.rowAtPoint(e.getPoint());
+                int c = tPapan.columnAtPoint(e.getPoint());
+                papanRenderer.setHoveredCell(r, c);
+                tPapan.repaint();
+            }
+        });
+        tPapan.addMouseListener(new MouseAdapter() {
+            @Override public void mouseExited(MouseEvent e) {
+                papanRenderer.setHoveredCell(-1, -1);
+                tPapan.repaint();
+            }
+        });
+
         JScrollPane scroll = new JScrollPane(tPapan);
         UiUtil.styleScrollPane(scroll);
+
+        JPanel legenda = new JPanel(new BorderLayout(10, 0));
+        legenda.setOpaque(false);
+        legenda.setBorder(new EmptyBorder(10, 2, 0, 2));
+
+        JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        chips.setOpaque(false);
+        chips.add(new UiUtil.PillLabel("Kosong", UiUtil.BADGE_GREEN_BG, UiUtil.BADGE_GREEN_ACCENT, UiUtil.BADGE_GREEN_TEXT, true));
+        chips.add(new UiUtil.PillLabel("Terisi (Pelanggan)", UiUtil.BADGE_RED_BG, UiUtil.BADGE_RED_ACCENT, UiUtil.BADGE_RED_TEXT, true));
+        chips.add(new UiUtil.PillLabel("Terisi (Walk-in)", UiUtil.BADGE_BLUE_BG, UiUtil.BADGE_BLUE_ACCENT, UiUtil.BADGE_BLUE_TEXT, true));
+
+        JLabel hint = new JLabel("Tanggal: " + LocalDate.now().format(Fmt.TANGGAL) + "  |  Hover sel terisi untuk detail booking");
+        hint.setFont(UiUtil.fontBody(12f));
+        hint.setForeground(UiUtil.TEXT_MUTED);
+        JPanel hintWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 5));
+        hintWrap.setOpaque(false);
+        hintWrap.add(hint);
+
+        legenda.add(chips, BorderLayout.WEST);
+        legenda.add(hintWrap, BorderLayout.EAST);
+
         UiUtil.ShadowCardPanel card = new UiUtil.ShadowCardPanel(16, 7);
-        card.setLayout(new BorderLayout());
-        card.setContentPadding(14, 14, 14, 14);
+        card.setLayout(new BorderLayout(0, 4));
+        card.setContentPadding(14, 14, 12, 14);
         card.add(scroll, BorderLayout.CENTER);
+        card.add(legenda, BorderLayout.SOUTH);
         root.add(header, BorderLayout.NORTH);
         root.add(card, BorderLayout.CENTER);
         return root;
@@ -246,19 +290,24 @@ public class AdminFrame extends JFrame {
         String[] kolom = new String[jumlahJam + 1];
         kolom[0] = "Lapangan";
         for (int i = 0; i < jumlahJam; i++) kolom[i + 1] = String.format("%02d:00", BookingService.JAM_BUKA + i);
-        Object[][] baris = new Object[bs.getLapangan().size()][kolom.length];
+        List<Lapangan> daftarLapangan = bs.getLapangan();
+        Object[][] baris = new Object[daftarLapangan.size()][kolom.length];
         LocalDate hariIni = LocalDate.now();
-        for (int i = 0; i < bs.getLapangan().size(); i++) {
-            Lapangan l = bs.getLapangan().get(i);
+        for (int i = 0; i < daftarLapangan.size(); i++) {
+            Lapangan l = daftarLapangan.get(i);
             baris[i][0] = l.getNama();
             for (int j = 0; j < jumlahJam; j++) {
                 Booking b = bs.cariBookingAktif(l, hariIni.atTime(BookingService.JAM_BUKA + j, 0));
-                baris[i][j + 1] = b == null ? "Kosong" : b.getNamaPelanggan();
+                baris[i][j + 1] = b == null ? "Kosong" : b;
             }
         }
         mPapan.setDataVector(baris, kolom);
-        tPapan.getColumnModel().getColumn(0).setPreferredWidth(150);
-        for (int i = 1; i < kolom.length; i++) tPapan.getColumnModel().getColumn(i).setPreferredWidth(92);
+        tPapan.getColumnModel().getColumn(0).setMinWidth(150);
+        tPapan.getColumnModel().getColumn(0).setPreferredWidth(168);
+        for (int i = 1; i < kolom.length; i++) {
+            tPapan.getColumnModel().getColumn(i).setMinWidth(92);
+            tPapan.getColumnModel().getColumn(i).setPreferredWidth(104);
+        }
     }
 
     // ================= HALAMAN 2: UPGRADE MEMBER =================
@@ -526,42 +575,48 @@ public class AdminFrame extends JFrame {
     }
 
     private void aksiBookingWalkIn() {
-        JTextField tfNama = new JTextField();
+        UiUtil.ModernTextField tfNama = new UiUtil.ModernTextField("Masukkan nama tamu", UiUtil.InputIcon.USER);
+        tfNama.setPreferredSize(new Dimension(260, 42));
         JComboBox<Lapangan> cbLapangan = new JComboBox<>(bs.getLapangan().toArray(new Lapangan[0]));
         JComboBox<Integer> cbDurasi = new JComboBox<>(new Integer[]{1, 2, 3});
-        JSpinner spTanggal = new JSpinner(new SpinnerDateModel(new Date(), null, null, java.util.Calendar.DAY_OF_MONTH));
-        spTanggal.setEditor(new JSpinner.DateEditor(spTanggal, "dd-MM-yyyy"));
-        UiUtil.styleDateSpinner(spTanggal);
-        JSpinner spJam = new JSpinner(new SpinnerNumberModel(BookingService.JAM_BUKA, BookingService.JAM_BUKA, BookingService.JAM_TUTUP - 1, 1));
+        UiUtil.ModernDatePicker dpTanggal = new UiUtil.ModernDatePicker(LocalDate.now());
+        int defaultJam = Math.max(BookingService.JAM_BUKA,
+                Math.min(BookingService.JAM_TUTUP - 1, LocalDateTime.now().getHour() + 1));
+        JComboBox<String> cbJam = UiUtil.createJamComboBox(
+                BookingService.JAM_BUKA, BookingService.JAM_TUTUP, defaultJam);
         UiUtil.styleComboBox(cbLapangan);
         UiUtil.styleComboBox(cbDurasi);
 
         JPanel content = new JPanel();
         content.setOpaque(false);
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        JComponent widthGuide = new Box.Filler(new Dimension(410, 0), new Dimension(410, 0), new Dimension(410, 0));
+        widthGuide.setAlignmentX(Component.LEFT_ALIGNMENT);
+        content.add(widthGuide);
         content.add(formRow("Nama tamu", tfNama));
-        content.add(Box.createVerticalStrut(9));
+        content.add(Box.createVerticalStrut(10));
         content.add(formRow("Lapangan", cbLapangan));
-        content.add(Box.createVerticalStrut(9));
-        content.add(formRow("Tanggal", spTanggal));
-        content.add(Box.createVerticalStrut(9));
-        content.add(formRow("Jam mulai", spJam));
-        content.add(Box.createVerticalStrut(9));
-        content.add(formRow("Durasi", cbDurasi));
+        content.add(Box.createVerticalStrut(10));
+        content.add(formRow("Tanggal", dpTanggal));
+        content.add(Box.createVerticalStrut(10));
+        content.add(formRow("Jam mulai", cbJam));
+        content.add(Box.createVerticalStrut(10));
+        content.add(formRow("Durasi (jam)", cbDurasi));
         JLabel note = new JLabel("Booking langsung LUNAS dengan metode Tunai (Walk-in).");
         note.setForeground(UiUtil.TEXT_MUTED);
         note.setFont(UiUtil.fontBody(12f));
         note.setBorder(new EmptyBorder(12, 0, 0, 0));
+        note.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(note);
 
         boolean ok = UiUtil.showFormDialog(this, "Booking Walk-in", "Buat reservasi tamu tanpa akun.",
                 content, "Simpan Booking", UiUtil.ModernButton.Variant.PRIMARY);
         if (!ok) return;
 
-        LocalDate tanggal = ((Date) spTanggal.getValue()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        LocalDate tanggal = dpTanggal.getDate();
         try {
             Booking b = bs.buatBookingWalkIn(tfNama.getText(), (Lapangan) cbLapangan.getSelectedItem(),
-                    tanggal.atTime((Integer) spJam.getValue(), 0), (Integer) cbDurasi.getSelectedItem(), LocalDateTime.now());
+                    tanggal.atTime(UiUtil.parseJamCombo(cbJam), 0), (Integer) cbDurasi.getSelectedItem(), LocalDateTime.now());
             refreshSemua();
             UiUtil.info(this, "Booking walk-in " + b.getId() + " berhasil dibuat dan lunas tunai.");
         } catch (JadwalBentrokException | IllegalArgumentException ex) {
@@ -572,6 +627,7 @@ public class AdminFrame extends JFrame {
     private JPanel formRow(String label, JComponent field) {
         JPanel row = new JPanel(new BorderLayout(12, 0));
         row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
         JLabel caption = new JLabel(label);
         caption.setFont(UiUtil.fontLabel(13f));
         caption.setForeground(UiUtil.TEXT_BODY);
@@ -824,85 +880,6 @@ public class AdminFrame extends JFrame {
         UiUtil.styleScrollPane(scroll);
         return scroll;
     }
-
-    private void tampilkanAnalitik() {
-    bs.perbaruiStatus(LocalDateTime.now());
-
-    Map<Integer, Long> okupansi = bs.okupansiPerJam();
-    Map<LocalDate, Long> tren = bs.trenHarian();
-    Map<String, Long> top = bs.topPelanggan();
-
-    JTextArea area = new JTextArea();
-    area.setEditable(false);
-    area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-    area.setBackground(UiUtil.SURFACE_SIDEBAR);
-    area.setForeground(UiUtil.TEXT_HEADING);
-    area.setBorder(new EmptyBorder(14, 16, 14, 16));
-
-    StringBuilder teks = new StringBuilder();
-
-    teks.append("GRAFIK OKUPANSI PER JAM\n");
-    teks.append("=======================\n");
-
-    long maksimumOkupansi = 1;
-
-    for (Long jumlah : okupansi.values()) {
-        if (jumlah > maksimumOkupansi) {
-            maksimumOkupansi = jumlah;
-        }
-    }
-
-    for (Map.Entry<Integer, Long> e : okupansi.entrySet()) {
-        int panjangBar = maksimumOkupansi == 0
-                ? 0
-                : (int) ((e.getValue() * 30) / maksimumOkupansi);
-
-        teks.append(String.format(
-                "%02d:00 | %-30s %d booking%n",
-                e.getKey(),
-                "█".repeat(Math.max(0, panjangBar)),
-                e.getValue()
-        ));
-    }
-
-    teks.append("\nTREN HARIAN\n");
-    teks.append("===========\n");
-
-    for (Map.Entry<LocalDate, Long> e : tren.entrySet()) {
-        teks.append(String.format(
-                "%s | %d booking%n",
-                e.getKey(),
-                e.getValue()
-        ));
-    }
-
-    teks.append("\nTOP PELANGGAN\n");
-    teks.append("=============\n");
-
-    int peringkat = 1;
-
-    for (Map.Entry<String, Long> e : top.entrySet()) {
-        teks.append(String.format(
-                "%d. %-25s %d booking%n",
-                peringkat++,
-                e.getKey(),
-                e.getValue()
-        ));
-    }
-
-    area.setText(teks.toString());
-
-    JScrollPane scroll = new JScrollPane(area);
-    UiUtil.styleScrollPane(scroll);
-    scroll.setPreferredSize(new Dimension(700, 520));
-
-    UiUtil.showPreviewDialog(
-            this,
-            "Grafik & Analitik Admin",
-            "Okupansi, tren harian, dan pelanggan teratas",
-            scroll
-    );
-}
 
     private void exportLaporanCsv() {
     JFileChooser chooser = new JFileChooser();

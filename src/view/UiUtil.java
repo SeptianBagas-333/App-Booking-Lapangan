@@ -5,6 +5,8 @@ import util.Fmt;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.PopupMenuEvent;
+import javax.swing.event.PopupMenuListener;
 import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicComboPopup;
 import javax.swing.plaf.basic.BasicPasswordFieldUI;
@@ -19,6 +21,7 @@ import javax.swing.table.JTableHeader;
 import java.awt.*;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
+import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -28,11 +31,15 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Fondasi komponen UI modern (soft light + teal gradient) dan helper tampilan bersama.
@@ -762,12 +769,37 @@ public final class UiUtil {
         cb.setBorder(new EmptyBorder(2, 6, 2, 2));
         cb.setRenderer(new ModernComboRenderer<>());
         cb.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        cb.setMaximumRowCount(8);
+        cb.setMaximumRowCount(Math.max(8, cb.getItemCount()));
         cb.setPreferredSize(new Dimension(Math.max(150, cb.getPreferredSize().width + 24), 38));
         cb.addFocusListener(new FocusAdapter() {
             @Override public void focusGained(FocusEvent e) { cb.repaint(); }
             @Override public void focusLost(FocusEvent e) { cb.repaint(); }
         });
+    }
+
+    /** Membuat JComboBox pilihan jam operasional bergaya modern ("08:00" .. "21:00"). */
+    static JComboBox<String> createJamComboBox(int jamBuka, int jamTutup, int selectedJam) {
+        int count = Math.max(1, jamTutup - jamBuka);
+        String[] items = new String[count];
+        for (int i = 0; i < count; i++) {
+            items[i] = String.format("%02d:00", jamBuka + i);
+        }
+        JComboBox<String> cb = new JComboBox<>(items);
+        styleComboBox(cb);
+        cb.setMaximumRowCount(8);
+        cb.setPreferredSize(new Dimension(130, 38));
+        int clamped = Math.max(jamBuka, Math.min(jamTutup - 1, selectedJam));
+        cb.setSelectedIndex(clamped - jamBuka);
+        return cb;
+    }
+
+    /** Membaca nilai jam (integer) dari JComboBox hasil createJamComboBox. */
+    static int parseJamCombo(JComboBox<String> cb) {
+        Object sel = cb.getSelectedItem();
+        if (sel == null) return 8;
+        String s = sel.toString().trim();
+        int idx = s.indexOf(':');
+        return Integer.parseInt(idx > 0 ? s.substring(0, idx) : s);
     }
 
     static void styleDateSpinner(JSpinner sp) {
@@ -871,7 +903,16 @@ public final class UiUtil {
                     JScrollPane sp = super.createScroller();
                     styleScrollPane(sp);
                     sp.setBorder(null);
+                    sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
                     return sp;
+                }
+
+                @Override
+                protected int getPopupHeightForRowCount(int maxRowCount) {
+                    int rowCount = Math.min(maxRowCount, comboBox.getItemCount());
+                    if (rowCount <= 0) return 36;
+                    int cellH = list.getFixedCellHeight() > 0 ? list.getFixedCellHeight() : 34;
+                    return rowCount * cellH + 4;
                 }
             };
             popup.setBorder(BorderFactory.createLineBorder(BORDER_SUBTLE, 1));
@@ -1938,7 +1979,7 @@ public final class UiUtil {
     }
 
     /** Jenis ikon sederhana untuk tombol navigasi sidebar. */
-    enum NavIcon { CALENDAR, LIST, CROWN, CHART, COURT, LOGOUT }
+    enum NavIcon { CALENDAR, LIST, CROWN, CHART, COURT, USER, LOGOUT }
 
     /** Tombol navigasi sidebar membulat dengan ikon vektor, hover halus, dan state aktif pastel teal. */
     static class SidebarNavButton extends JButton {
@@ -2038,6 +2079,10 @@ public final class UiUtil {
                     g.draw(new RoundRectangle2D.Double(cx - 7, cy - 5, 14, 10, 2, 2));
                     g.drawLine(cx, cy - 5, cx, cy + 5);
                     g.draw(new Ellipse2D.Double(cx - 2.5, cy - 2.5, 5, 5));
+                    break;
+                case USER:
+                    g.draw(new Ellipse2D.Double(cx - 3.6, cy - 6.5, 7.2, 7.2));
+                    g.draw(new Arc2D.Double(cx - 7, cy + 0.8, 14, 10.5, 15, 150, Arc2D.OPEN));
                     break;
                 case LOGOUT:
                     g.draw(new Arc2D.Double(cx - 7, cy - 6, 10, 12, 60, 240, Arc2D.OPEN));
@@ -2408,5 +2453,483 @@ public final class UiUtil {
         JPanel corner = new JPanel();
         corner.setBackground(SURFACE_CARD);
         sp.setCorner(ScrollPaneConstants.LOWER_RIGHT_CORNER, corner);
+    }
+
+    /**
+     * Komponen pemilih tanggal modern dengan popup kalender bulanan interaktif (bahasa Indonesia).
+     * Menggantikan JSpinner tanggal agar lebih ramah pengguna dan konsisten dengan tema soft-light teal.
+     */
+    static class ModernDatePicker extends JComponent {
+        private static final String[] NAMA_BULAN = {
+                "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+                "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+        };
+        private static final String[] NAMA_HARI = {"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"};
+
+        private LocalDate selectedDate;
+        private YearMonth displayedMonth;
+        private boolean hovered;
+        private boolean focused;
+        private boolean popupOpen;
+        private long popupClosedAt;
+
+        private final List<Consumer<LocalDate>> listeners = new ArrayList<>();
+        private final JPopupMenu popup = new JPopupMenu();
+        private final JLabel lblBulanTahun = new JLabel("", SwingConstants.CENTER);
+        private final JPanel gridHari = new JPanel(new GridLayout(0, 7, 4, 4));
+
+        ModernDatePicker() {
+            this(LocalDate.now());
+        }
+
+        ModernDatePicker(LocalDate initialDate) {
+            this.selectedDate = initialDate == null ? LocalDate.now() : initialDate;
+            this.displayedMonth = YearMonth.from(this.selectedDate);
+
+            setOpaque(false);
+            setFocusable(true);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setPreferredSize(new Dimension(156, 38));
+            setMinimumSize(new Dimension(136, 38));
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+            setToolTipText("Klik untuk memilih tanggal");
+
+            buildPopup();
+
+            addFocusListener(new FocusAdapter() {
+                @Override public void focusGained(FocusEvent e) { focused = true; repaint(); }
+                @Override public void focusLost(FocusEvent e) { focused = false; repaint(); }
+            });
+            addMouseListener(new MouseAdapter() {
+                @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+                @Override public void mousePressed(MouseEvent e) {
+                    if (!isEnabled()) return;
+                    requestFocusInWindow();
+                    if (popup.isVisible()) {
+                        popup.setVisible(false);
+                    } else if (System.currentTimeMillis() - popupClosedAt > 180) {
+                        openPopup();
+                    }
+                }
+            });
+            addKeyListener(new KeyAdapter() {
+                @Override public void keyPressed(KeyEvent e) {
+                    if (!isEnabled()) return;
+                    int code = e.getKeyCode();
+                    if (code == KeyEvent.VK_SPACE || code == KeyEvent.VK_ENTER || code == KeyEvent.VK_DOWN) {
+                        openPopup();
+                    }
+                }
+            });
+        }
+
+        LocalDate getDate() {
+            return selectedDate;
+        }
+
+        void setDate(LocalDate newDate) {
+            if (newDate == null || newDate.equals(this.selectedDate)) return;
+            this.selectedDate = newDate;
+            this.displayedMonth = YearMonth.from(newDate);
+            repaint();
+            fireDateChanged();
+        }
+
+        void addDateChangeListener(Consumer<LocalDate> listener) {
+            if (listener != null) listeners.add(listener);
+        }
+
+        void addDateChangeListener(Runnable listener) {
+            if (listener != null) listeners.add(d -> listener.run());
+        }
+
+        private void fireDateChanged() {
+            for (Consumer<LocalDate> l : listeners) l.accept(selectedDate);
+        }
+
+        private void buildPopup() {
+            popup.setOpaque(true);
+            popup.setBackground(SURFACE_CARD);
+            popup.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(BORDER_SUBTLE, 1),
+                    new EmptyBorder(12, 12, 10, 12)
+            ));
+            popup.addPopupMenuListener(new PopupMenuListener() {
+                @Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) { popupOpen = true; repaint(); }
+                @Override public void popupMenuWillBecomeInvisible(PopupMenuEvent e) {
+                    popupOpen = false;
+                    popupClosedAt = System.currentTimeMillis();
+                    repaint();
+                }
+                @Override public void popupMenuCanceled(PopupMenuEvent e) {
+                    popupOpen = false;
+                    popupClosedAt = System.currentTimeMillis();
+                    repaint();
+                }
+            });
+
+            JPanel container = new JPanel(new BorderLayout(0, 10));
+            container.setBackground(SURFACE_CARD);
+            container.setPreferredSize(new Dimension(276, 302));
+
+            // Header bulan & tahun + navigasi < >
+            JPanel header = new JPanel(new BorderLayout(6, 0));
+            header.setOpaque(false);
+
+            ModernButton btnPrev = new ModernButton("<", ModernButton.Variant.SECONDARY, 8);
+            btnPrev.setPreferredSize(new Dimension(32, 30));
+            btnPrev.setBorder(new EmptyBorder(0, 0, 0, 0));
+            btnPrev.setFocusable(false);
+            btnPrev.addActionListener(e -> {
+                displayedMonth = displayedMonth.minusMonths(1);
+                rebuildCalendarGrid();
+            });
+
+            ModernButton btnNext = new ModernButton(">", ModernButton.Variant.SECONDARY, 8);
+            btnNext.setPreferredSize(new Dimension(32, 30));
+            btnNext.setBorder(new EmptyBorder(0, 0, 0, 0));
+            btnNext.setFocusable(false);
+            btnNext.addActionListener(e -> {
+                displayedMonth = displayedMonth.plusMonths(1);
+                rebuildCalendarGrid();
+            });
+
+            lblBulanTahun.setFont(fontHeading(14f));
+            lblBulanTahun.setForeground(TEXT_HEADING);
+
+            header.add(btnPrev, BorderLayout.WEST);
+            header.add(lblBulanTahun, BorderLayout.CENTER);
+            header.add(btnNext, BorderLayout.EAST);
+
+            // Baris nama hari (Sen .. Min)
+            JPanel dowRow = new JPanel(new GridLayout(1, 7, 4, 0));
+            dowRow.setOpaque(false);
+            dowRow.setBorder(new EmptyBorder(2, 0, 4, 0));
+            for (String h : NAMA_HARI) {
+                JLabel lbl = new JLabel(h, SwingConstants.CENTER);
+                lbl.setFont(fontLabel(11.5f));
+                lbl.setForeground(TEXT_MUTED);
+                dowRow.add(lbl);
+            }
+
+            gridHari.setOpaque(false);
+
+            JPanel center = new JPanel(new BorderLayout(0, 4));
+            center.setOpaque(false);
+            center.add(dowRow, BorderLayout.NORTH);
+            center.add(gridHari, BorderLayout.CENTER);
+
+            // Footer: tombol ringkas "Hari Ini"
+            JPanel footer = new JPanel(new BorderLayout());
+            footer.setOpaque(false);
+            footer.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER_SUBTLE),
+                    new EmptyBorder(8, 0, 0, 0)
+            ));
+            ModernButton btnToday = new ModernButton("Hari Ini", ModernButton.Variant.GHOST, 8);
+            btnToday.setFont(fontLabel(12.5f));
+            btnToday.setBorder(new EmptyBorder(5, 12, 5, 12));
+            btnToday.setFocusable(false);
+            btnToday.addActionListener(e -> {
+                LocalDate today = LocalDate.now();
+                popup.setVisible(false);
+                if (!today.equals(selectedDate)) {
+                    setDate(today);
+                } else {
+                    displayedMonth = YearMonth.from(today);
+                }
+            });
+            JLabel lblHint = new JLabel(LocalDate.now().format(Fmt.TANGGAL));
+            lblHint.setFont(fontBody(11.5f));
+            lblHint.setForeground(TEXT_MUTED);
+            lblHint.setBorder(new EmptyBorder(0, 4, 0, 0));
+            footer.add(lblHint, BorderLayout.WEST);
+            footer.add(btnToday, BorderLayout.EAST);
+
+            container.add(header, BorderLayout.NORTH);
+            container.add(center, BorderLayout.CENTER);
+            container.add(footer, BorderLayout.SOUTH);
+
+            popup.add(container);
+        }
+
+        private void openPopup() {
+            displayedMonth = YearMonth.from(selectedDate);
+            rebuildCalendarGrid();
+            popup.show(this, 0, getHeight() + 4);
+        }
+
+        private void rebuildCalendarGrid() {
+            lblBulanTahun.setText(NAMA_BULAN[displayedMonth.getMonthValue() - 1] + " " + displayedMonth.getYear());
+            gridHari.removeAll();
+
+            LocalDate firstDay = displayedMonth.atDay(1);
+            int leadBlanks = firstDay.getDayOfWeek().getValue() - 1; // Sen=0 .. Min=6
+            int daysInMonth = displayedMonth.lengthOfMonth();
+            LocalDate today = LocalDate.now();
+
+            for (int i = 0; i < leadBlanks; i++) {
+                JLabel blank = new JLabel("");
+                blank.setOpaque(false);
+                gridHari.add(blank);
+            }
+
+            for (int day = 1; day <= daysInMonth; day++) {
+                final LocalDate cellDate = displayedMonth.atDay(day);
+                boolean isSelected = cellDate.equals(selectedDate);
+                boolean isToday = cellDate.equals(today);
+                DayCellButton btn = new DayCellButton(String.valueOf(day), isSelected, isToday);
+                btn.addActionListener(e -> {
+                    popup.setVisible(false);
+                    setDate(cellDate);
+                });
+                gridHari.add(btn);
+            }
+
+            int filled = leadBlanks + daysInMonth;
+            int totalCells = 42; // 6 baris tetap agar tinggi popup stabil saat ganti bulan
+            for (int i = filled; i < totalCells; i++) {
+                JLabel blank = new JLabel("");
+                blank.setOpaque(false);
+                gridHari.add(blank);
+            }
+
+            gridHari.revalidate();
+            gridHari.repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableAntiAliasing(g2);
+
+            int w = getWidth();
+            int h = getHeight();
+            boolean enabled = isEnabled();
+            boolean active = enabled && (focused || popupOpen);
+
+            if (active) {
+                g2.setColor(new Color(0x14, 0xB8, 0xA6, 42));
+                g2.fill(new RoundRectangle2D.Double(0.5, 0.5, w - 1, h - 1, 12, 12));
+            }
+
+            RoundRectangle2D box = new RoundRectangle2D.Double(1.5, 1.5, w - 3, h - 3, 10, 10);
+            g2.setColor(enabled ? SURFACE_CARD : SURFACE_SUBTLE);
+            g2.fill(box);
+
+            g2.setColor(active ? BORDER_FOCUS : (hovered && enabled ? TEXT_MUTED : BORDER_INPUT));
+            g2.setStroke(new BasicStroke(active ? 1.55f : 1.1f));
+            g2.draw(box);
+
+            // Teks tanggal dd-MM-yyyy
+            g2.setFont(fontLabel(13f));
+            g2.setColor(enabled ? TEXT_HEADING : BADGE_GRAY_TEXT);
+            FontMetrics fm = g2.getFontMetrics();
+            String text = selectedDate.format(Fmt.TANGGAL);
+            int textY = (h - fm.getHeight()) / 2 + fm.getAscent();
+            g2.drawString(text, 12, textY);
+
+            // Ikon kalender vektor di sisi kanan
+            int icx = w - 20;
+            int icy = h / 2;
+            if (enabled && (hovered || popupOpen)) {
+                g2.setColor(PRIMARY_SOFT_BG);
+                g2.fill(new RoundRectangle2D.Double(w - 33, 5, 27, h - 10, 7, 7));
+            }
+            Color iconCol = !enabled ? BADGE_GRAY_TEXT : ((hovered || active) ? PRIMARY_END : TEXT_MUTED);
+            g2.setColor(iconCol);
+            g2.setStroke(new BasicStroke(1.55f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.draw(new RoundRectangle2D.Double(icx - 6.5, icy - 5.5, 13, 11.5, 2.8, 2.8));
+            g2.drawLine(icx - 6, icy - 2, icx + 6, icy - 2);
+            g2.drawLine(icx - 3, icy - 7, icx - 3, icy - 5);
+            g2.drawLine(icx + 3, icy - 7, icx + 3, icy - 5);
+            g2.fill(new Ellipse2D.Double(icx - 3.5, icy + 1.2, 2.2, 2.2));
+            g2.fill(new Ellipse2D.Double(icx - 0.8, icy + 1.2, 2.2, 2.2));
+            g2.fill(new Ellipse2D.Double(icx + 2.0, icy + 1.2, 2.2, 2.2));
+
+            g2.dispose();
+        }
+
+        private static final class DayCellButton extends JButton {
+            private final boolean selected;
+            private final boolean today;
+            private boolean hovered;
+
+            DayCellButton(String text, boolean selected, boolean today) {
+                super(text);
+                this.selected = selected;
+                this.today = today;
+                setOpaque(false);
+                setContentAreaFilled(false);
+                setBorderPainted(false);
+                setFocusPainted(false);
+                setFocusable(false);
+                setMargin(new Insets(0, 0, 0, 0));
+                setBorder(new EmptyBorder(0, 0, 0, 0));
+                setFont((selected || today) ? fontLabel(12.5f) : fontBody(12.5f));
+                setForeground(selected ? Color.WHITE : (today ? PRIMARY_END : TEXT_HEADING));
+                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                setPreferredSize(new Dimension(34, 30));
+                addMouseListener(new MouseAdapter() {
+                    @Override public void mouseEntered(MouseEvent e) { hovered = true; repaint(); }
+                    @Override public void mouseExited(MouseEvent e) { hovered = false; repaint(); }
+                });
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                enableAntiAliasing(g2);
+                int w = getWidth();
+                int h = getHeight();
+                RoundRectangle2D shape = new RoundRectangle2D.Double(1, 1, w - 2, h - 2, 8, 8);
+
+                if (selected) {
+                    g2.setPaint(new GradientPaint(0, 0, PRIMARY_START, w, h, PRIMARY_END));
+                    g2.fill(shape);
+                } else {
+                    if (hovered) {
+                        g2.setColor(PRIMARY_SOFT_BG);
+                        g2.fill(shape);
+                    }
+                    if (today) {
+                        g2.setColor(PRIMARY_END);
+                        g2.setStroke(new BasicStroke(1.5f));
+                        g2.draw(new RoundRectangle2D.Double(1.5, 1.5, w - 3, h - 3, 8, 8));
+                    }
+                }
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        }
+    }
+
+    /**
+     * Renderer sel Papan Jadwal Hari Ini (Admin) bergaya pastel dengan garis aksen kiri 3px,
+     * nama lapangan tegas pada kolom pertama, serta tooltip detail booking saat di-hover.
+     */
+    static class PapanSlotRenderer extends DefaultTableCellRenderer {
+        private int hoverRow = -1;
+        private int hoverCol = -1;
+        private Color slotBg = BADGE_GREEN_BG;
+        private Color slotAccent = BADGE_GREEN_ACCENT;
+        private Color slotText = BADGE_GREEN_TEXT;
+        private String labelText = "";
+        private boolean highlighted;
+        private boolean isCourtCol;
+
+        void setHoveredCell(int row, int col) {
+            this.hoverRow = row;
+            this.hoverCol = col;
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                                                       boolean hasFocus, int row, int column) {
+            super.getTableCellRendererComponent(table, "", false, false, row, column);
+            isCourtCol = (column == 0);
+            highlighted = !isCourtCol && (isSelected || (row == hoverRow && column == hoverCol));
+
+            if (isCourtCol) {
+                labelText = value == null ? "" : value.toString();
+                setToolTipText(labelText.isEmpty() ? null : labelText);
+                setOpaque(true);
+                setBackground(SURFACE_SIDEBAR);
+                return this;
+            }
+
+            if (value instanceof Booking) {
+                Booking b = (Booking) value;
+                boolean walkIn = b.getPelanggan().getId().startsWith("WALKIN-");
+                labelText = b.getNamaPelanggan();
+                if (walkIn) {
+                    slotBg = BADGE_BLUE_BG;
+                    slotAccent = BADGE_BLUE_ACCENT;
+                    slotText = BADGE_BLUE_TEXT;
+                } else {
+                    slotBg = BADGE_RED_BG;
+                    slotAccent = BADGE_RED_ACCENT;
+                    slotText = BADGE_RED_TEXT;
+                }
+                String jam = b.getMulai().format(Fmt.JAM) + " - " + b.getSelesai().format(Fmt.JAM);
+                String tipe = walkIn ? "Tamu Walk-in" : "Pelanggan (" + b.getPelanggan().getMember() + ")";
+                setToolTipText("<html><b>" + escapeHtml(b.getId()) + " — " + escapeHtml(b.getNamaPelanggan()) + "</b>"
+                        + "<br>Tipe: " + escapeHtml(tipe)
+                        + "<br>Lapangan: " + escapeHtml(b.getLapangan().getNama())
+                        + "<br>Jam: " + escapeHtml(jam) + " (" + b.getDurasi() + " jam)"
+                        + "<br>Status: " + escapeHtml(b.getStatus().toString())
+                        + " | Metode: " + escapeHtml(b.getMetode())
+                        + "<br>Total: " + escapeHtml(Fmt.rp(b.getTotal())) + "</html>");
+            } else {
+                labelText = value == null ? "Kosong" : value.toString();
+                slotBg = BADGE_GREEN_BG;
+                slotAccent = BADGE_GREEN_ACCENT;
+                slotText = BADGE_GREEN_TEXT;
+                setToolTipText("Slot kosong (tersedia)");
+            }
+
+            setOpaque(true);
+            setBackground(SURFACE_CARD);
+            return this;
+        }
+
+        private static String escapeHtml(String s) {
+            if (s == null) return "";
+            return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            enableAntiAliasing(g2);
+
+            if (isCourtCol) {
+                g2.setFont(fontLabel(12.5f));
+                g2.setColor(TEXT_HEADING);
+                FontMetrics fm = g2.getFontMetrics();
+                String text = clipText(labelText, fm, getWidth() - 22);
+                int ty = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(text, 12, ty);
+                g2.setColor(BORDER_SUBTLE);
+                g2.drawLine(getWidth() - 1, 0, getWidth() - 1, getHeight());
+                g2.dispose();
+                return;
+            }
+
+            int mx = 4;
+            int my = 4;
+            int w = getWidth() - mx * 2;
+            int h = getHeight() - my * 2;
+            if (w > 6 && h > 6) {
+                Color fill = highlighted
+                        ? ("Kosong".equals(labelText) ? new Color(0xBB, 0xF7, 0xD0) : slotBg.darker())
+                        : slotBg;
+                g2.setColor(fill);
+                g2.fill(new RoundRectangle2D.Double(mx, my, w, h, 8, 8));
+
+                g2.setColor(slotAccent);
+                g2.fill(new RoundRectangle2D.Double(mx, my, 3.5, h, 3, 3));
+
+                g2.setFont(fontLabel(11.5f));
+                g2.setColor(slotText);
+                FontMetrics fm = g2.getFontMetrics();
+                String display = clipText(labelText, fm, w - 14);
+                int tx = mx + (w - fm.stringWidth(display)) / 2 + 2;
+                int ty = my + (h - fm.getHeight()) / 2 + fm.getAscent();
+                g2.drawString(display, tx, ty);
+            }
+            g2.dispose();
+        }
+
+        private static String clipText(String text, FontMetrics fm, int maxW) {
+            if (text == null || maxW <= 8 || fm.stringWidth(text) <= maxW) return text == null ? "" : text;
+            String ellipsis = "...";
+            int ellW = fm.stringWidth(ellipsis);
+            int end = text.length();
+            while (end > 1 && fm.stringWidth(text.substring(0, end)) + ellW > maxW) end--;
+            return text.substring(0, Math.max(1, end)) + ellipsis;
+        }
     }
 }
