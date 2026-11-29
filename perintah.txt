@@ -1,0 +1,27 @@
+Tolong baca seluruh kode sumber terbaru di folder src/, test/, dan struktur data/ pada proyek App-Booking-Lapangan, lalu buat ringkasan teknis lengkap dan simpan ke file sementara bernama `ringkasan_makalah.md` di root folder (jangan ubah kode program apa pun).
+
+Muat informasi berikut di dalam `ringkasan_makalah.md`:
+1. Struktur Direktori Final:
+   - Daftar seluruh folder dan file di dalam src/, test/, dan data/.
+
+2. Inventaris Kelas & Konsep PBO per Package (model, repository, service, view, exception, util, Main):
+   - Untuk setiap class, abstract class, interface, dan enum: tuliskan nama lengkapnya, relasi OOP (extends / implements), atribut utama, dan daftar method penting beserta fungsinya secara singkat.
+   - Jelaskan di mana saja pilar PBO diterapkan secara nyata (Encapsulation, Inheritance, Polymorphism, Abstraction/Interface, Enum, dan Custom Exception).
+
+3. Aturan Bisnis & Fitur Final yang Berjalan:
+   - Rangkum seluruh alur dan angka aturan bisnis terkini: autentikasi & hashing password, jenis lapangan & tarif bawaan, tarif dinamis (jam sibuk & akhir pekan), diskon member, alur booking & anti-bentrok, metode pembayaran, kebijakan refund, lazy expiration + auto-refresh 30 detik, cetak struk, upgrade member berbayar (beserta harga finalnya), fitur Batalkan & Downgrade admin (beserta validasi urutannya), serta perhitungan Laporan Pendapatan gabungan.
+
+4. Ringkasan Arsitektur UI/UX Final:
+   - Daftar komponen custom utama di UiUtil.java, struktur navigasi sidebar + CardLayout di PelangganFrame & AdminFrame, perbaikan Look & Feel lintas OS, serta mekanisme fullscreen/maximize.
+
+5. Ringkasan Pengujian Otomatis:
+   - Daftar seluruh skenario uji yang ada di test/LogicTest.java dan test/GuiSmoke.java beserta jumlah/cakupannya.
+
+6. Cuplikan Kode Kunci (Code Snippets):
+   - Sertakan 5–7 potongan kode asli yang ringkas (sekitar 8–20 baris per potongan) dari kode saat ini yang paling jelas merepresentasikan:
+     a. Inheritance & Polymorphism (misalnya Lapangan atau Pembayaran)
+     b. Abstraction / Interface (Diskon atau Cancelable)
+     c. Custom Exception & validasi di BookingService
+     d. Logika Upgrade / Batalkan & Downgrade di UpgradeMemberService
+     e. Persistensi CSV di CsvFile atau salah satu Repository
+     f. Salah satu komponen custom Graphics2D / UI di UiUtil.java

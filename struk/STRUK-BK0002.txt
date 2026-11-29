@@ -1,0 +1,16 @@
+==============================
+   STRUK BOOKING LAPANGAN
+==============================
+No. Booking : BK0002
+Pelanggan   : Imam
+Lapangan    : Basket Indoor (Basket)
+Tanggal     : 25-11-2026
+Jam         : 08:00 - 11:00 (3 jam)
+------------------------------
+Biaya sewa  : Rp450.000
+Diskon      : -Rp45.000
+TOTAL       : Rp405.000
+Metode      : Transfer
+Status      : Lunas
+==============================
+Terima kasih telah memesan!

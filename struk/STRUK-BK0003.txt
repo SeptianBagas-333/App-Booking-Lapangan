@@ -1,0 +1,16 @@
+==============================
+   STRUK BOOKING LAPANGAN
+==============================
+No. Booking : BK0003
+Pelanggan   : Imam
+Lapangan    : Futsal A (Futsal)
+Tanggal     : 25-11-2026
+Jam         : 08:00 - 11:00 (3 jam)
+------------------------------
+Biaya sewa  : Rp360.000
+Diskon      : -Rp36.000
+TOTAL       : Rp324.000
+Metode      : E-Wallet
+Status      : Selesai
+==============================
+Terima kasih telah memesan!
